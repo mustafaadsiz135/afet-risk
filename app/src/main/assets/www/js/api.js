@@ -2,17 +2,90 @@
 // rapor diğer kaynaklarla (düşük güven düzeyiyle) üretilmeye devam eder.
 import { gridPoints, haversineKm } from './risk.js';
 
-async function getJSON(url, { timeout = 25000, init = {} } = {}) {
+async function getJSON(url, { timeout = 15000, init = {}, signal } = {}) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeout);
+  const stop = () => ctl.abort();
+  if (signal) { if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true }); }
   try {
     const r = await fetch(url, { ...init, signal: ctl.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.json();
   } finally {
     clearTimeout(t);
+    signal?.removeEventListener('abort', stop);
   }
 }
+
+// Kademeli yarış: ilk kaynak hemen, yedekler "gap" ms arayla başlatılır; ilk başarılı yanıt
+// kullanılır, diğerleri iptal edilir. Bir kaynak hata verirse sıradaki beklemeden başlar.
+// Böylece yavaş ya da yanıt vermeyen bir sunucu, raporu zaman aşımı süresince bekletmez.
+export function hedged(makers, gap) {
+  return new Promise((resolve, reject) => {
+    const ctls = [], timers = [];
+    let next = 0, failed = 0, done = false, lastErr;
+    const startNext = () => {
+      if (done || next >= makers.length) return;
+      const ctl = new AbortController();
+      ctls.push(ctl);
+      next++;
+      makers[next - 1](ctl.signal).then((v) => {
+        if (done) return;
+        done = true;
+        timers.forEach(clearTimeout);
+        ctls.forEach((c) => c !== ctl && c.abort());
+        resolve(v);
+      }, (e) => {
+        if (done) return;
+        lastErr = e;
+        failed++;
+        if (failed === makers.length) { done = true; timers.forEach(clearTimeout); reject(lastErr); }
+        else if (failed === next) startNext();
+      });
+    };
+    startNext();
+    for (let i = 1; i < makers.length; i++) timers.push(setTimeout(startNext, gap * i));
+  });
+}
+
+// ---------- Cihaz içi önbellek ----------
+// Değişmeyen ya da yavaş değişen veriler (arazi, iklim, ülke göstergeleri, resmi uyarılar) bir süre
+// cihazda saklanır; aynı yer veya aynı ülke tekrar değerlendirildiğinde ağ beklenmez.
+const CPRE = 'c:', CMAX = 80;
+function cacheKeys() {
+  const out = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CPRE)) out.push(k); } } catch (_) { /* yok */ }
+  return out;
+}
+// Süresi dolanları siler; all=true ise kayıtlı değerlendirmelere yer açmak için önbelleği tamamen boşaltır.
+export function pruneCache(all = false) {
+  const now = Date.now(), live = [];
+  for (const k of cacheKeys()) {
+    let e = null;
+    try { e = JSON.parse(localStorage.getItem(k)); } catch (_) { /* bozuk */ }
+    if (all || !e || e.x < now) { try { localStorage.removeItem(k); } catch (_) { /* yok */ } } else live.push([k, e.t || 0]);
+  }
+  live.sort((a, b) => a[1] - b[1]);
+  while (live.length > CMAX) { try { localStorage.removeItem(live.shift()[0]); } catch (_) { /* yok */ } }
+}
+export async function cached(key, ttlMs, fn, fresh = false) {
+  if (!fresh) {
+    try {
+      const e = JSON.parse(localStorage.getItem(CPRE + key));
+      if (e && e.x > Date.now()) return e.v;
+    } catch (_) { /* önbellek yok */ }
+  }
+  const v = await fn();
+  if (v != null) {
+    const s = JSON.stringify({ x: Date.now() + ttlMs, t: Date.now(), v });
+    try { localStorage.setItem(CPRE + key, s); } catch (_) {
+      pruneCache(true);
+      try { localStorage.setItem(CPRE + key, s); } catch (__) { /* yer yok: önbelleksiz devam */ }
+    }
+  }
+  return v;
+}
+try { pruneCache(); } catch (_) { /* yok */ }
 
 // CORS izni vermeyen resmi kaynaklar için Android tarafındaki yerel HTTP köprüsü (yalnızca izinli alan adları).
 const pendingNative = new Map();
@@ -53,57 +126,67 @@ async function getTextAny(url, timeout = 25000) {
   }
 }
 
-async function firstOk(urls, opts) {
-  let err;
-  for (const u of urls) {
-    try { return await getJSON(u, opts); } catch (e) { err = e; }
-  }
-  throw err;
-}
-
 // ---------- Yer arama (OpenStreetMap Nominatim, yedek: Photon) ----------
 export async function geocode(query, { country, lat, lon, lang = 'tr' }) {
   const q = encodeURIComponent(query);
   const d = 0.6;
   const vb = lat != null ? `&viewbox=${lon - d},${lat + d},${lon + d},${lat - d}` : '';
   const cc = country ? `&countrycodes=${country.toLowerCase()}` : '';
-  try {
+  const bias = lat != null ? `&lat=${lat}&lon=${lon}` : '';
+  const nominatim = async (signal) => {
     const res = await getJSON(
       `https://nominatim.openstreetmap.org/search?q=${q}&format=jsonv2&addressdetails=1&limit=8&accept-language=${lang}${cc}${vb}`,
-      { timeout: 15000 });
-    if (res.length) return res.map((r) => ({
+      { timeout: 12000, signal });
+    if (!res.length) throw new Error('empty');
+    return res.map((r) => ({
       name: r.name || r.display_name.split(',')[0],
       label: r.display_name,
       type: r.type, lat: +r.lat, lon: +r.lon,
     }));
-  } catch (_) { /* yedeğe geç */ }
-  const bias = lat != null ? `&lat=${lat}&lon=${lon}` : '';
-  const ph = await getJSON(`https://photon.komoot.io/api/?q=${q}&limit=8${bias}&lang=${lang === 'tr' ? 'default' : 'en'}`, { timeout: 15000 });
-  return (ph.features || [])
-    .filter((f) => !country || (f.properties.countrycode || '').toUpperCase() === country.toUpperCase())
-    .map((f) => {
-      const p = f.properties;
-      const parts = [p.name, p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.district, p.city, p.state, p.country].filter(Boolean);
-      return { name: p.name || parts[0], label: parts.join(', '), type: p.osm_value, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
-    });
+  };
+  const photon = async (signal) => {
+    const ph = await getJSON(`https://photon.komoot.io/api/?q=${q}&limit=8${bias}&lang=${lang === 'tr' ? 'default' : 'en'}`, { timeout: 12000, signal });
+    const out = (ph.features || [])
+      .filter((f) => !country || (f.properties.countrycode || '').toUpperCase() === country.toUpperCase())
+      .map((f) => {
+        const p = f.properties;
+        const parts = [p.name, p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.district, p.city, p.state, p.country].filter(Boolean);
+        return { name: p.name || parts[0], label: parts.join(', '), type: p.osm_value, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
+      });
+    if (!out.length) throw new Error('empty');
+    return out;
+  };
+  // Nominatim öncelikli; 4 saniyede yanıt gelmezse Photon da sorgulanır, önce gelen kullanılır.
+  try { return await hedged([nominatim, photon], 4000); } catch (e) {
+    if (e?.message === 'empty') return [];
+    throw e;
+  }
 }
 
 // ---------- Yükseklik (Copernicus DEM 90 m, Open-Meteo üzerinden) ----------
 export async function elevationGrid(lat, lon) {
   const pts = gridPoints(lat, lon);
   const la = pts.map((p) => p[0]).join(','), lo = pts.map((p) => p[1]).join(',');
-  const r = await getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${la}&longitude=${lo}`);
+  const url = `https://api.open-meteo.com/v1/elevation?latitude=${la}&longitude=${lo}`;
+  let r;
+  try { r = await getJSON(url, { timeout: 12000 }); } catch (_) { r = await getJSON(url, { timeout: 12000 }); } // bir kez yeniden dene
   return r.elevation;
 }
 
 // ---------- İklim geçmişi (ERA5 yeniden analiz, Open-Meteo Archive) ----------
+// 20 yıllık günlük veri tek istekte yavaş geldiği için 5'er yıllık 4 parçada aynı anda istenir
+// ve sırayla birleştirilir; sonuç tek istekle aynıdır.
+export const CLIMATE_END = new Date().getUTCFullYear() - 1;
 export async function climateHistory(lat, lon) {
-  const end = new Date().getUTCFullYear() - 1;
-  const start = end - 19; // 20 yıl
-  const u = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-    `&start_date=${start}-01-01&end_date=${end}-12-31&daily=precipitation_sum,snowfall_sum&timezone=GMT`;
-  const r = await getJSON(u, { timeout: 40000 });
-  return r.daily;
+  const end = CLIMATE_END, start = end - 19; // 20 yıl
+  const spans = [];
+  for (let y = start; y <= end; y += 5) spans.push([y, Math.min(y + 4, end)]);
+  const part = (a, b) => getJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
+    `&start_date=${a}-01-01&end_date=${b}-12-31&daily=precipitation_sum,snowfall_sum&timezone=GMT`, { timeout: 25000 });
+  const parts = await Promise.all(spans.map(([a, b]) => part(a, b).catch(() => part(a, b)))); // parça başına bir yeniden deneme
+  const daily = { time: [], precipitation_sum: [], snowfall_sum: [] };
+  for (const p of parts) for (const k of Object.keys(daily)) for (const v of p.daily?.[k] || []) daily[k].push(v);
+  return daily;
 }
 
 // ---------- Deprem kataloğu (USGS ComCat, yedek: EMSC) ----------
@@ -112,27 +195,29 @@ export async function earthquakes(lat, lon, radiusKm = 150) {
     mag: f.properties.mag, time: f.properties.time, place: f.properties.place,
     lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: f.geometry.coordinates[2],
   });
-  let ev;
-  try {
+  const usgs = async (signal) => {
     const r = await getJSON(
       `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=${lat}&longitude=${lon}` +
-      `&maxradiuskm=${radiusKm}&minmagnitude=4.5&starttime=1900-01-01&orderby=magnitude&limit=4000`, { timeout: 30000 });
-    ev = r.features.map(mapUsgs);
-  } catch (e) {
+      `&maxradiuskm=${radiusKm}&minmagnitude=4.5&starttime=1900-01-01&orderby=magnitude&limit=4000`, { timeout: 20000, signal });
+    return r.features.map(mapUsgs);
+  };
+  const emsc = async (signal) => {
     const r = await getJSON(
       `https://www.seismicportal.eu/fdsnws/event/1/query?format=json&lat=${lat}&lon=${lon}` +
-      `&maxradius=${(radiusKm / 111.2).toFixed(2)}&minmag=4.5&limit=4000`, { timeout: 30000 });
-    ev = r.features.map((f) => ({
+      `&maxradius=${(radiusKm / 111.2).toFixed(2)}&minmag=4.5&limit=4000`, { timeout: 20000, signal });
+    return r.features.map((f) => ({
       mag: f.properties.mag, time: Date.parse(f.properties.time), place: f.properties.flynn_region,
       lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: Math.abs(f.geometry.coordinates[2]),
     }));
-  }
+  };
+  // USGS öncelikli; 8 saniyede yanıt gelmezse EMSC de sorgulanır.
+  const ev = await hedged([usgs, emsc], 8000);
   return ev.filter((e) => e.mag != null).map((e) => ({ ...e, distKm: haversineKm(lat, lon, e.lat, e.lon) }));
 }
 
 // ---------- Akarsu ve kıyı (OpenStreetMap, Overpass API) ----------
 export async function waterways(lat, lon) {
-  const q = `[out:json][timeout:25];(` +
+  const q = `[out:json][timeout:15];(` +
     `way(around:1500,${lat},${lon})[waterway~"^(river|canal)$"];` +
     `way(around:150,${lat},${lon})[waterway=stream];` +
     `way(around:1500,${lat},${lon})[natural=water];` +
@@ -141,11 +226,13 @@ export async function waterways(lat, lon) {
     `);out body geom;`;
   const body = 'data=' + encodeURIComponent(q);
   const init = { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body };
-  const r = await firstOk([
-    'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
-    'https://overpass.private.coffee/api/interpreter',
-  ], { timeout: 30000, init });
+  // Üç sunucu sırayla değil kademeli olarak denenir: ilki 5 saniyede yanıt vermezse ikincisi de başlar.
+  const mirror = (u) => (signal) => getJSON(u, { timeout: 20000, init, signal });
+  const r = await hedged([
+    mirror('https://overpass-api.de/api/interpreter'),
+    mirror('https://overpass.kumi.systems/api/interpreter'),
+    mirror('https://overpass.private.coffee/api/interpreter'),
+  ], 5000);
   return r.elements || [];
 }
 

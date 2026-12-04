@@ -16,7 +16,7 @@ const store = {
 let lang = store.get('lang') || ((navigator.language || 'tr').toLowerCase().startsWith('tr') ? 'tr' : 'en');
 const t = () => T[lang];
 const HZ = ['eq', 'fl', 'ls', 'av'];
-const state = { countries: [], places: [], report: null, view: 'home', tab: 'risk', info: {} };
+const state = { countries: [], places: [], report: null, view: 'home', tab: 'risk', info: {}, pending: new Map() };
 
 // ---------- Dil ----------
 function get(obj, path) { return path.split('.').reduce((o, k) => (o ? o[k] : undefined), obj); }
@@ -160,12 +160,16 @@ function onCenter() {
 }
 
 // ---------- Değerlendirme ----------
-async function evaluate(place) {
+// Hız için iki aşama: (1) doğal tehlike verileri gelir gelmez rapor gösterilir; (2) seyahat rehberi
+// verileri (ülke göstergeleri, resmi uyarılar, suç kayıtları, haberler) arka planda yüklenir ve
+// gelince rehber sekmesi güncellenir. Değişmeyen veriler cihazda önbelleğe alınır.
+const H = 3600e3, DAY = 24 * H;
+const ckey = (lat, lon) => `${lat.toFixed(4)},${lon.toFixed(4)}`;
+async function evaluate(place, { fresh = false } = {}) {
   show('progress');
   $('#progPlace').textContent = place.label;
-  const hasLocal = !!api.localCrimeSource(place.lat, place.lon, place.cc);
-  const keys = ['faults', 'quakes', 'terrain', 'climate', 'water', 'country', 'advice', ...(hasLocal ? ['local'] : []), ...(place.area ? ['news'] : [])];
-  $('#stepList').innerHTML = keys.map((k) => `<li id="st-${k}" class="run">${esc(t().steps[k] || t().localStep)}</li>`).join('');
+  const keys = ['faults', 'quakes', 'terrain', 'climate', 'water'];
+  $('#stepList').innerHTML = keys.map((k) => `<li id="st-${k}" class="run">${esc(t().steps[k])}</li>`).join('');
   const mark = (k, ok) => {
     const li = $('#st-' + k);
     if (!li) return;
@@ -173,36 +177,47 @@ async function evaluate(place) {
     if (!ok) li.textContent = `${t().steps[k] || t().localStep} — ${t().stepFail}`;
   };
   const run = (k, fn) => fn().then((v) => { mark(k, true); return v; }, (e) => { console.warn(k, e); mark(k, false); return null; });
+  const quiet = (k, fn) => fn().catch((e) => { console.warn(k, e); return null; });
   const { lat, lon } = place;
-  const [faults, quakes, elev, daily, water, country, advice, localCrime, newsData] = await Promise.all([
+  const at = ckey(lat, lon);
+
+  // 2. aşama hemen başlar, raporu bekletmez.
+  const hasLocal = !!api.localCrimeSource(lat, lon, place.cc);
+  const guideJob = Promise.all([
+    quiet('country', () => api.cached(`country:${place.cc}:v1`, DAY, () => loadCountry(place.cc), fresh)),
+    quiet('advice', () => api.cached(`advice:${place.cc}:v1`, DAY, async () => {
+      const a = await api.advisories(place.cc, state.info[place.cc]?.n || []);
+      return a.length ? a : null;
+    }, fresh)),
+    hasLocal ? quiet('local', () => api.cached(`crime:${at}`, 12 * H, () => api.localCrime(lat, lon, place.cc), fresh)) : Promise.resolve(null),
+    place.area ? quiet('news', () => api.cached(`news:${place.cc}:${place.area}:${place.stateName || ''}`, 6 * H,
+      () => api.news(place.area, place.stateName, place.cc), fresh)) : Promise.resolve(null),
+  ]);
+
+  // 1. aşama: doğal tehlike verileri (sonuçlar istatistik olarak önbelleğe alınır).
+  const [faults, quakes, terrain, climate, water] = await Promise.all([
     run('faults', () => api.faultsAround(lat, lon)),
-    run('quakes', () => api.earthquakes(lat, lon, 150)),
-    run('terrain', () => api.elevationGrid(lat, lon)),
-    run('climate', () => api.climateHistory(lat, lon)),
-    run('water', () => api.waterways(lat, lon)),
-    run('country', () => loadCountry(place.cc)),
-    run('advice', () => api.advisories(place.cc, state.info[place.cc]?.n || [])),
-    hasLocal ? run('local', () => api.localCrime(place.lat, place.lon, place.cc)) : Promise.resolve(null),
-    place.area ? run('news', () => api.news(place.area, place.stateName, place.cc)) : Promise.resolve(null),
+    run('quakes', () => api.cached(`eq:${at}`, DAY, async () => quakeStats(await api.earthquakes(lat, lon, 150)), fresh)),
+    run('terrain', () => api.cached(`ter:${at}`, 180 * DAY, async () => terrainStats(await api.elevationGrid(lat, lon)), fresh)),
+    run('climate', () => api.cached(`cl:${api.CLIMATE_END}:${at}`, 180 * DAY, async () => climateStats(await api.climateHistory(lat, lon)), fresh)),
+    run('water', () => api.cached(`wat:${at}`, 30 * DAY, async () => waterStats(lat, lon, await api.waterways(lat, lon)), fresh)),
   ]);
   const data = {
     place,
     fault: faults ? nearestFault(lat, lon, faults) : null,
-    quakes: quakes ? quakeStats(quakes) : null,
-    terrain: elev ? terrainStats(elev) : null,
-    climate: daily ? climateStats(daily) : null,
-    water: water ? waterStats(lat, lon, water) : null,
-    country,
-    localCrime,
-    advice: advice || [],
-    news: newsData,
-    failed: [!quakes && 'quakes', !elev && 'terrain', !daily && 'climate', !water && 'water'].filter(Boolean),
+    quakes, terrain, climate, water,
+    country: null,
+    localCrime: null,
+    advice: [],
+    news: null,
+    failed: [!quakes && 'quakes', !terrain && 'terrain', !climate && 'climate', !water && 'water'].filter(Boolean),
     date: Date.now(),
+    guidePending: true,
   };
   if (data.failed.length === 4) {
     $('#vReport').innerHTML = `<div class="card center"><p>${esc(t().allFailed)}</p><button class="btn primary" id="btnRetry">${esc(t().retry)}</button></div>`;
     show('report');
-    $('#btnRetry').onclick = () => evaluate(place);
+    $('#btnRetry').onclick = () => evaluate(place, { fresh: true });
     return;
   }
   const eq = scoreEarthquake({ fault: data.fault, quakes: data.quakes });
@@ -219,6 +234,20 @@ async function evaluate(place) {
   saveHistory(data);
   renderReport(data);
   show('report');
+
+  // 2. aşama tamamlanınca rehber verileri eklenir; kayıt güncellenir, rehber sekmesi açıksa yeniden çizilir.
+  state.pending.set(data.date, data);
+  const [country, advice, localCrime, newsData] = await guideJob;
+  state.pending.delete(data.date);
+  Object.assign(data, { country, advice: advice || [], localCrime, news: newsData });
+  delete data.guidePending;
+  computeGuide(data);
+  updateHistory(data);
+  if (state.report === data && state.view === 'report' && state.tab === 'guide') {
+    const y = window.scrollY;
+    renderReport(data);
+    window.scrollTo(0, y);
+  }
 }
 
 // ---------- Ülke rehberi (suç, sağlık, ulaşım, finans, dil) ----------
@@ -354,6 +383,10 @@ function newsCard(d) {
 function trLevel(score) { const k = transportLevel(score); return { lv: [1, 3, 5][k], label: t().trLv[k] }; }
 function guideHtml(d) {
   const L = t(), g = d.guide, x = d.country?.text;
+  if (d.guidePending) {
+    return `<div class="card center"><p class="loading-line"><span class="spin" aria-hidden="true"></span>${esc(L.guideLoading)}</p>
+      <p class="small muted" style="margin:.4rem 0 0">${esc(L.guideLoadingNote)}</p></div>`;
+  }
   const cr = crimeCard(d);
   const tr = scoreCard('tr', 'trp', g.tr, `${officialHtml(d, [x?.transport])}${tipList(L.tip.trp)}`, { levelFn: trLevel });
   const la = g.la;
@@ -367,14 +400,28 @@ function guideHtml(d) {
 // ---------- Kayıtlı değerlendirmeler ----------
 const HKEY = 'history';
 function loadHistory() { try { return JSON.parse(store.get(HKEY) || '[]'); } catch (_) { return []; } }
+const histCopy = (d) => { const { guidePending, saved, ...rest } = d; return rest; };
+function writeHistory(h) {
+  let pruned = false;
+  while (h.length) {
+    try { localStorage.setItem(HKEY, JSON.stringify(h)); break; } catch (_) {
+      if (!pruned) { api.pruneCache(true); pruned = true; } else h.pop(); // önce önbellek boşaltılır, kayıtlar korunur
+    }
+  }
+}
 function saveHistory(d) {
   let h = loadHistory().filter((e) => !(Math.abs(e.d.place.lat - d.place.lat) < 1e-4 && Math.abs(e.d.place.lon - d.place.lon) < 1e-4));
-  h.unshift({ id: Date.now(), d });
-  h = h.slice(0, 15);
-  while (h.length) {
-    try { localStorage.setItem(HKEY, JSON.stringify(h)); break; } catch (_) { h.pop(); }
-  }
+  h.unshift({ id: Date.now(), d: histCopy(d) });
+  writeHistory(h.slice(0, 15));
   renderHistory();
+}
+// Arka planda gelen rehber verilerini aynı kayda ekler (kaydın kimliği değişmez).
+function updateHistory(d) {
+  const h = loadHistory();
+  const e = h.find((x) => x.d.date === d.date && Math.abs(x.d.place.lat - d.place.lat) < 1e-4 && Math.abs(x.d.place.lon - d.place.lon) < 1e-4);
+  if (!e) return;
+  e.d = histCopy(d);
+  writeHistory(h);
 }
 const MAX_CMP = 3;
 function renderHistory() {
@@ -413,9 +460,10 @@ function renderHistory() {
     }
     const e = all.find((x) => String(x.id) === id);
     if (!e) return;
-    computeGuide(e.d);
-    state.report = e.d; state.report.saved = true; state.tab = 'risk';
-    renderReport(e.d);
+    const d = state.pending.get(e.d.date) || e.d; // rehberi hâlâ yükleniyorsa canlı kaydı kullan
+    if (d === e.d) computeGuide(d);
+    state.report = d; d.saved = true; state.tab = 'risk';
+    renderReport(d);
     show('report');
   }));
   if ($('#btnCmpMode')) $('#btnCmpMode').onclick = () => { state.cmpMode = !mode; if (!state.cmpMode) sel.clear(); renderHistory(); };
@@ -563,7 +611,7 @@ function renderReport(d) {
   const keepScroll = (fn) => { const y = window.scrollY; fn(); renderReport(d); window.scrollTo(0, y); };
   document.querySelectorAll('[data-nf]').forEach((b) => { b.onclick = () => keepScroll(() => { state.newsFilter = b.dataset.nf; state.newsMore = false; }); });
   if ($('#btnNewsMore')) $('#btnNewsMore').onclick = () => keepScroll(() => { state.newsMore = !state.newsMore; });
-  if ($('#btnRefresh')) $('#btnRefresh').onclick = () => evaluate(d.place);
+  if ($('#btnRefresh')) $('#btnRefresh').onclick = () => evaluate(d.place, { fresh: true });
   $('#btnShare').onclick = () => share(d);
   $('#btnNew').onclick = () => show('home');
 }
@@ -628,7 +676,7 @@ function share(d) {
     const sc = d.scores[h];
     lines.push(`• ${L.hz[h]}: ${sc ? `${L.lv[levelOf(sc.score)]} (${sc.score}/100)` : L.noData}`);
   }
-  const g = d.guide || {};
+  const g = d.guidePending ? {} : (d.guide || {});
   if (g.cr && g.cr.score != null) lines.push(`• ${L.cat.cr.t}: ${L.lv[levelOf(g.cr.score)]} (${g.cr.score}/100)`);
   if (g.tr && g.tr.score != null) lines.push(`• ${L.cat.tr.t}: ${trLevel(g.tr.score).label}`);
   if (g.adv && g.adv.level) lines.push(`• ${L.advTitle}: ${L.advLv[g.adv.level]} (${L.advAgree(g.adv.agree, g.adv.n)})`);

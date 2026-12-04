@@ -108,6 +108,8 @@ select:focus, input:focus { outline: 2px solid var(--brand-2); outline-offset: 1
 
 .spinner { width: 46px; height: 46px; margin: 8px auto 14px; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--brand-2); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.loading-line { display: flex; align-items: center; justify-content: center; gap: .6rem; margin: .2rem 0; font-weight: 600; }
+.loading-line .spin { width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--brand-2); animation: spin 1s linear infinite; flex: none; }
 .steps { list-style: none; padding: 0; margin: 1rem 0 0; text-align: left; }
 .steps li { padding: .45rem 0; display: flex; gap: .6rem; align-items: center; border-top: 1px solid var(--line); }
 .steps li::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; }

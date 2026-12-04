@@ -37,6 +37,12 @@ Konum güvenlik puanı = 100 − (0,55 × en yüksek tehlike + 0,20 × ikinci en
 
 Önceki değerlendirmeler cihazda saklanır (en fazla 15), internetsiz de açılabilir ve "Güncelle" ile yenilenebilir. **Karşılaştır** ile en fazla 3 kayıt yan yana görülür: konum güvenlik puanı, deprem, sel, heyelan, çığ, suç, resmi seyahat uyarısı ve ulaşım; her satırda en iyi değer işaretlenir.
 
+## Hız ve önbellek
+- Rapor, doğal tehlike verileri gelir gelmez gösterilir. Seyahat rehberi (resmi uyarılar, suç, ulaşım, haberler) arka planda yüklenir ve hazır olunca rehber sekmesinde görünür.
+- Yavaş yanıt veren sunucular beklenmez; yedekler kademeli olarak devreye girer: deprem kataloğu (USGS, 8 sn sonra EMSC), akarsu verisi (3 Overpass sunucusu, 5 sn arayla), yer arama (Nominatim, 4 sn sonra Photon).
+- 20 yıllık iklim verisi 5'er yıllık 4 parça hâlinde aynı anda istenir ve birleştirilir.
+- Değişmeyen veriler cihazda önbelleğe alınır: arazi ve iklim 180 gün, akarsu 30 gün, deprem ve ülke bilgileri 1 gün, haberler 6 saat. Kayıtlı bir raporda **Güncelle** tüm verileri yeniden indirir. Yer darlığında önce önbellek silinir, kayıtlı değerlendirmeler korunur.
+
 ## Görünüm
 Karbon (koyu) tema varsayılandır; üst çubuktaki ay / güneş tuşuyla açık temaya geçilir ve seçim cihazda hatırlanır. Logo: “S” biçiminde bir yolculuk rotası (başlangıç ve varış noktalarıyla).
 
