@@ -118,7 +118,11 @@ export function decluster(events) {
   return kept;
 }
 // Uzaklıkla azalan etki: 20 km'den sonra her 10 kat uzaklıkta 1,5 büyüklük birimi düşer.
-export function effectiveMag(e) { return e.mag - 1.5 * Math.log10(Math.max(e.distKm, 20) / 20); }
+// 100 km'den uzak depremlerde enerji kaybı (sönümlenme) için her 100 km'de 0,5 birim daha düşülür;
+// böylece yüzlerce km uzaktaki büyük depremler gerçekte olduğundan güçlü sayılmaz.
+export function effectiveMag(e) {
+  return e.mag - 1.5 * Math.log10(Math.max(e.distKm, 20) / 20) - 0.005 * Math.max(0, e.distKm - 100);
+}
 
 export function quakeStats(events, nowMs = Date.now()) {
   // events: [{mag, time(ms), lat, lon, depth, place, distKm}]
@@ -133,14 +137,21 @@ export function quakeStats(events, nowMs = Date.now()) {
   const lam6 = n45modern >= 10 ? (lamHist + lamGR) / 2 : lamHist;
   const lam7 = lam6 * 0.1;
   const p = (lam, y) => 1 - Math.exp(-lam * y);
-  const sorted = [...events].sort((a, b) => b.mag - a.mag);
-  const maxMag = sorted.length ? sorted[0].mag : null;
+  const near = events.filter((e) => e.distKm <= 150);
+  const maxMag = near.reduce((m, e) => Math.max(m, e.mag), 0) || null; // "çevrede" = 150 km içi
+  // En etkili deprem: uzaktaki büyük depremler dahil, konumdaki etkisi en büyük olan.
   let felt = null;
   for (const e of events) { const m = effectiveMag(e); if (!felt || m > felt.m) felt = { m, mag: e.mag, d: e.distKm }; }
   const max50 = events.filter((e) => e.distKm <= 50).reduce((m, e) => Math.max(m, e.mag), 0) || null;
+  // Yaşanan ve hissedilen depremler: artçılar ayıklanmış; 150 km içindekiler ve konumdaki etkisi
+  // M4 ve üzeri olan uzak depremler, konumdaki etkisine göre sıralanır.
+  const strongest = main.map((e) => ({ ...e, eff: effectiveMag(e) }))
+    .filter((e) => e.distKm <= 150 || e.eff >= 4)
+    .sort((a, b) => b.eff - a.eff || b.mag - a.mag)
+    .slice(0, 6);
   return {
-    count: events.length, count100: e100.length, n5, n6: n6hist, n45modern, maxMag, max50, felt,
-    strongest: sorted.slice(0, 6),
+    count: near.length, count100: e100.length, n5, n6: n6hist, n45modern, maxMag, max50, felt,
+    strongest,
     lastSignificant: [...e100].filter((e) => e.mag >= 5).sort((a, b) => b.time - a.time)[0] || null,
     p6_50y: p(lam6, 50), p6_10y: p(lam6, 10), p7_50y: p(lam7, 50),
   };

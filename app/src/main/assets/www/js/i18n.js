@@ -47,8 +47,10 @@ export const T = {
     factors: 'Puanı etkileyen kriterler',
     pts: (p) => `+${p}`,
     summary: 'Kısa değerlendirme',
-    quakesTitle: 'En büyük depremler (150 km)',
-    quakesNone: 'Bu yarıçapta M4,5 ve üzeri kayıtlı deprem bulunmuyor.',
+    quakesTitle: 'Yaşanan ve hissedilen depremler',
+    quakesSub: '150 km içindekiler ve uzaktan hissedilen büyük depremler (1900’den beri), konumdaki etkisine göre',
+    quakesNone: 'Kayıtlı veya hissedilmiş M4,5+ deprem bulunmuyor.',
+    effAt: 'konumda etkisi',
     expected: 'Beklenen deprem olasılığı',
     expectedNote: 'Geçmiş kayıtlardan hesaplanan istatistiksel olasılıklardır; tahmin ya da uyarı değildir.',
     p6_10: '100 km içinde M6+ deprem — 10 yıl', p6_50: '100 km içinde M6+ deprem — 50 yıl', p7_50: '100 km içinde M7+ deprem — 50 yıl',
@@ -140,7 +142,7 @@ export const T = {
     f: {
       'eq.fault': (v, l) => v.d == null ? 'Yakında haritalanmış aktif fay yok' :
         `En yakın aktif fay: ${km(v.d, l)}${v.name ? ` (${v.name})` : ''}${v.type ? ` — ${slipName(v.type, l)}` : ''}${v.rate != null ? `, kayma hızı ≈ ${n1(v.rate, l)} mm/yıl` : ''}`,
-      'eq.maxmag': (v, l) => v.m == null ? '150 km içinde M4,5+ kayıt yok' : `En etkili kayıtlı deprem: M${n1(v.m, l)}, ${km(v.d, l)} uzakta (konuma etkisi ≈ M${n1(v.eff, l)})`,
+      'eq.maxmag': (v, l) => v.m == null ? 'Kayıtlı etkili deprem yok' : `En etkili kayıtlı deprem: M${n1(v.m, l)}, ${km(v.d, l)} uzakta (konuma etkisi ≈ M${n1(v.eff, l)})`,
       'eq.count5': (v) => `100 km içinde 1900’den bu yana M5+ deprem (artçılar hariç): ${v.n}`,
       'eq.prob': (v, l) => `100 km içinde 50 yılda M6+ deprem olasılığı (istatistiksel): ${pct(v.p, l)}`,
       'fl.river': (v, l) => v.d == null ? '1,5 km içinde haritalanmış akarsu / göl yok' :
@@ -251,8 +253,10 @@ export const T = {
     factors: 'Criteria behind the score',
     pts: (p) => `+${p}`,
     summary: 'Summary',
-    quakesTitle: 'Largest earthquakes (150 km)',
-    quakesNone: 'No M4.5+ earthquakes recorded within this radius.',
+    quakesTitle: 'Earthquakes experienced and felt',
+    quakesSub: 'Within 150 km plus large distant quakes felt here (since 1900), by effect at the location',
+    quakesNone: 'No recorded or felt M4.5+ earthquakes.',
+    effAt: 'effect here',
     expected: 'Expected earthquake probability',
     expectedNote: 'Statistical probabilities from past records; not a forecast or warning.',
     p6_10: 'M6+ within 100 km — 10 years', p6_50: 'M6+ within 100 km — 50 years', p7_50: 'M7+ within 100 km — 50 years',
@@ -342,7 +346,7 @@ export const T = {
     f: {
       'eq.fault': (v, l) => v.d == null ? 'No mapped active fault nearby' :
         `Nearest active fault: ${km(v.d, l)}${v.name ? ` (${v.name})` : ''}${v.type ? ` — ${slipName(v.type, l)}` : ''}${v.rate != null ? `, slip rate ≈ ${n1(v.rate, l)} mm/yr` : ''}`,
-      'eq.maxmag': (v, l) => v.m == null ? 'No M4.5+ records within 150 km' : `Most impactful recorded quake: M${n1(v.m, l)}, ${km(v.d, l)} away (effect at site ≈ M${n1(v.eff, l)})`,
+      'eq.maxmag': (v, l) => v.m == null ? 'No impactful recorded earthquake' : `Most impactful recorded quake: M${n1(v.m, l)}, ${km(v.d, l)} away (effect at site ≈ M${n1(v.eff, l)})`,
       'eq.count5': (v) => `M5+ earthquakes within 100 km since 1900 (aftershocks excluded): ${v.n}`,
       'eq.prob': (v, l) => `Statistical probability of M6+ within 100 km in 50 years: ${pct(v.p, l)}`,
       'fl.river': (v, l) => v.d == null ? 'No mapped river / lake within 1.5 km' :

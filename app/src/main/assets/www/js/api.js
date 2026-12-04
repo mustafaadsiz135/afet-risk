@@ -190,29 +190,40 @@ export async function climateHistory(lat, lon) {
 }
 
 // ---------- Deprem kataloğu (USGS ComCat, yedek: EMSC) ----------
-export async function earthquakes(lat, lon, radiusKm = 150) {
+// İki sorgu birlikte yapılır: (1) 150 km içindeki M4,5+ depremler; (2) 500 km içindeki M6+ büyük
+// depremler. Büyük depremler merkez üssü uzakta olsa da konumda güçlü hissedilebilir
+// (ör. 6 Şubat 2023 Kahramanmaraş depremleri Adana'da). Uzak sorgu yanıt vermezse yakın veriyle devam edilir.
+export const QUAKE_NEAR_KM = 150, QUAKE_FAR_KM = 500;
+export async function earthquakes(lat, lon) {
   const mapUsgs = (f) => ({
     mag: f.properties.mag, time: f.properties.time, place: f.properties.place,
     lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: f.geometry.coordinates[2],
   });
-  const usgs = async (signal) => {
+  const usgs = (minmag, rkm) => async (signal) => {
     const r = await getJSON(
       `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=${lat}&longitude=${lon}` +
-      `&maxradiuskm=${radiusKm}&minmagnitude=4.5&starttime=1900-01-01&orderby=magnitude&limit=4000`, { timeout: 20000, signal });
+      `&maxradiuskm=${rkm}&minmagnitude=${minmag}&starttime=1900-01-01&orderby=magnitude&limit=4000`, { timeout: 20000, signal });
     return r.features.map(mapUsgs);
   };
-  const emsc = async (signal) => {
+  const emsc = (minmag, rkm) => async (signal) => {
     const r = await getJSON(
       `https://www.seismicportal.eu/fdsnws/event/1/query?format=json&lat=${lat}&lon=${lon}` +
-      `&maxradius=${(radiusKm / 111.2).toFixed(2)}&minmag=4.5&limit=4000`, { timeout: 20000, signal });
+      `&maxradius=${(rkm / 111.2).toFixed(2)}&minmag=${minmag}&limit=4000`, { timeout: 20000, signal });
     return r.features.map((f) => ({
       mag: f.properties.mag, time: Date.parse(f.properties.time), place: f.properties.flynn_region,
       lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: Math.abs(f.geometry.coordinates[2]),
     }));
   };
   // USGS öncelikli; 8 saniyede yanıt gelmezse EMSC de sorgulanır.
-  const ev = await hedged([usgs, emsc], 8000);
-  return ev.filter((e) => e.mag != null).map((e) => ({ ...e, distKm: haversineKm(lat, lon, e.lat, e.lon) }));
+  const query = (minmag, rkm) => hedged([usgs(minmag, rkm), emsc(minmag, rkm)], 8000);
+  const farJob = Promise.race([query(6, QUAKE_FAR_KM), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 18000))]);
+  const [near, far] = await Promise.all([query(4.5, QUAKE_NEAR_KM), farJob.catch(() => [])]);
+  const withD = (e) => ({ ...e, distKm: haversineKm(lat, lon, e.lat, e.lon) });
+  const nearD = near.filter((e) => e.mag != null).map(withD);
+  // Uzak sorguda yakın sorguyla aynı olan depremler (aynı an, yakın yer) tekrar eklenmez.
+  const farD = far.filter((e) => e.mag != null).map(withD).filter((e) => e.distKm > QUAKE_NEAR_KM &&
+    !nearD.some((n) => Math.abs(n.time - e.time) < 120e3 && haversineKm(n.lat, n.lon, e.lat, e.lon) < 100));
+  return [...nearD, ...farD];
 }
 
 // ---------- Akarsu ve kıyı (OpenStreetMap, Overpass API) ----------

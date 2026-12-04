@@ -197,7 +197,7 @@ async function evaluate(place, { fresh = false } = {}) {
   // 1. aşama: doğal tehlike verileri (sonuçlar istatistik olarak önbelleğe alınır).
   const [faults, quakes, terrain, climate, water] = await Promise.all([
     run('faults', () => api.faultsAround(lat, lon)),
-    run('quakes', () => api.cached(`eq:${at}`, DAY, async () => quakeStats(await api.earthquakes(lat, lon, 150)), fresh)),
+    run('quakes', () => api.cached(`eq2:${at}`, DAY, async () => quakeStats(await api.earthquakes(lat, lon)), fresh)),
     run('terrain', () => api.cached(`ter:${at}`, 180 * DAY, async () => terrainStats(await api.elevationGrid(lat, lon)), fresh)),
     run('climate', () => api.cached(`cl:${api.CLIMATE_END}:${at}`, 180 * DAY, async () => climateStats(await api.climateHistory(lat, lon)), fresh)),
     run('water', () => api.cached(`wat:${at}`, 30 * DAY, async () => waterStats(lat, lon, await api.waterways(lat, lon)), fresh)),
@@ -551,10 +551,11 @@ function renderReport(d) {
   const quakeHtml = !q ? '' : `
     <div class="card">
       <h3 style="margin-top:0">${esc(L.quakesTitle)}</h3>
+      <p class="small muted" style="margin:-.2rem 0 .6rem">${esc(L.quakesSub)}</p>
       ${q.strongest.length ? `<ul class="qlist">${q.strongest.map((e) => `
         <li class="lv${magLevel(e.mag)}"><span class="mag">${fmt.n1(e.mag, lang)}</span>
           <div><b>${esc(L.when(e.time, lang))}</b><small>${esc(e.place || '')}</small>
-          <small>${esc(L.ago)}: ${fmt.km(e.distKm, lang)}</small></div></li>`).join('')}</ul>`
+          <small>${esc(L.ago)}: ${fmt.km(e.distKm, lang)}${e.eff != null ? ` · ${esc(L.effAt)} ≈ M${fmt.n1(Math.max(e.eff, 0), lang)}` : ''}</small></div></li>`).join('')}</ul>`
         : `<p class="muted">${esc(L.quakesNone)}</p>`}
       <h3>${esc(L.expected)}</h3>
       <div class="probs">

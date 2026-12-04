@@ -7,12 +7,12 @@ Yerli ve yabancı turistlerin konaklayacakları otelin ya da bölgenin **deprem,
 ## Kullanım
 1. Ülke → il → ilçe seçin.
 2. İsterseniz otel adı veya adres yazıp **Konumu bul**'a basın, çıkan listeden doğru yeri seçin. (Yazmazsanız **Seçili bölgeyi değerlendir** ilçe/il merkezini değerlendirir.)
-3. Rapor: konum güvenlik puanı (10 üzerinden), her tehlike için düzey ve puanı etkileyen kriterler, fay haritası, bölgedeki en büyük depremler, istatistiksel deprem olasılığı ve öneriler. **Raporu paylaş** ile metin olarak paylaşılabilir.
+3. Rapor: konum güvenlik puanı (10 üzerinden), her tehlike için düzey ve puanı etkileyen kriterler, fay haritası, yaşanan ve uzaktan hissedilen depremler (konumdaki etkisiyle), istatistiksel deprem olasılığı ve öneriler. **Raporu paylaş** ile metin olarak paylaşılabilir.
 
 ## Puanlama kriterleri
 | Tehlike | Kriterler |
 |---|---|
-| Deprem | En yakın aktif faya uzaklık × kayma hızı çarpanı (≥5 mm/yıl 1,0 · 1–5: 0,8 · 0,2–1: 0,6 · <0,2: 0,45) · en etkili kayıtlı deprem (uzaklıkla azaltılmış büyüklük: M − 1,5·log10(uzaklık/20 km)) · 1900'den beri 100 km içindeki M5+ deprem sayısı (artçılar ayıklanmış) · 50 yılda M6+ olasılığı |
+| Deprem | En yakın aktif faya uzaklık × kayma hızı çarpanı (≥5 mm/yıl 1,0 · 1–5: 0,8 · 0,2–1: 0,6 · <0,2: 0,45) · en etkili kayıtlı deprem (150 km içindeki M4,5+ ve 500 km içindeki M6+ depremler arasından; uzaklıkla azaltılmış büyüklük: M − 1,5·log10(uzaklık/20 km) − 0,005·(uzaklık − 100 km), son terim yalnızca 100 km'den uzakta) · 1900'den beri 100 km içindeki M5+ deprem sayısı (artçılar ayıklanmış) · 50 yılda M6+ olasılığı |
 | Sel / taşkın | Nehir (tam), kanal / göl / baraj gölü (×0,7), 150 m içindeki dere (×0,5) uzaklığı; 5 hektardan küçük gölet ve havuzlar sayılmaz · çevresine göre alçakta olma (yakında akarsu yoksa yarım) · düzlük (yalnızca su 700 m içindeyse) · kıyıya yakın ve alçak olma · 20 yılın en yüksek günlük yağışı |
 | Heyelan | Konumdaki eğim · 2 km'lik alandaki yükseklik farkı · yıllık ve aşırı yağış · deprem tehlikesi (yalnızca eğim ≥ 10° ise) |
 | Çığ | Yıllık kar yağışı · 28°–50° eğimli alan oranı · yükseklik |
