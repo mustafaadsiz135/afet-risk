@@ -7,7 +7,7 @@ Yerli ve yabancı turistlerin konaklayacakları otelin ya da bölgenin **deprem,
 ## Kullanım
 1. Ülke → il → ilçe seçin.
 2. İsterseniz otel adı veya adres yazıp **Konumu bul**'a basın, çıkan listeden doğru yeri seçin. (Yazmazsanız **Seçili bölgeyi değerlendir** ilçe/il merkezini değerlendirir.)
-3. Rapor: konum güvenlik puanı (0–100), her tehlike için düzey ve puanı etkileyen kriterler, fay haritası, bölgedeki en büyük depremler, istatistiksel deprem olasılığı ve öneriler. **Raporu paylaş** ile metin olarak paylaşılabilir.
+3. Rapor: konum güvenlik puanı (10 üzerinden), her tehlike için düzey ve puanı etkileyen kriterler, fay haritası, bölgedeki en büyük depremler, istatistiksel deprem olasılığı ve öneriler. **Raporu paylaş** ile metin olarak paylaşılabilir.
 
 ## Puanlama kriterleri
 | Tehlike | Kriterler |
@@ -25,6 +25,7 @@ Yerli ve yabancı turistlerin konaklayacakları otelin ya da bölgenin **deprem,
 
 Her tehlike 0–100 puanlanır: 0–19 çok düşük, 20–39 düşük, 40–59 orta, 60–79 yüksek, 80–100 çok yüksek.
 Konum güvenlik puanı = 100 − (0,55 × en yüksek tehlike + 0,20 × ikinci en yüksek + 0,25 × ortalama).
+Uygulamada tüm puanlar 10 üzerinden, bir ondalıkla gösterilir (örneğin 67 → 6,7); hesap içeride 0–100 ölçeğinde yapılır.
 
 ### Seyahat rehberi
 | Bölüm | Göstergeler |

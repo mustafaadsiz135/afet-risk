@@ -303,10 +303,10 @@ function scoreCard(key, icon, sc, extra = '', opts = {}) {
   const L = t(), C = L.cat[key];
   const lvInfo = sc && sc.score != null ? (opts.levelFn ? opts.levelFn(sc.score) : { lv: levelOf(sc.score), label: L.lv[levelOf(sc.score)] }) : null;
   const lv = lvInfo ? lvInfo.lv : 0;
-  const facs = (sc?.factors || []).map((f) => `<li><span>${esc(L.f[f.k](f.v, lang))}</span>${f.pts != null ? `<b>${f.pts ? L.pts(f.pts) : '0'}</b>` : ''}</li>`).join('');
+  const facs = (sc?.factors || []).map((f) => `<li><span>${esc(L.f[f.k](f.v, lang))}</span>${f.pts != null ? `<b>${f.pts ? '+' + fmt.s10(f.pts, lang) : '0'}</b>` : ''}</li>`).join('');
   const head = `<div class="hz-top"><i class="hz-ic ${icon}"></i><h3>${esc(C.t)}</h3>${lv ? `<span class="badge">${esc(lvInfo.label)}</span>` : ''}</div>`;
   const bar = lv ? `<div class="bar${opts.levelFn ? ' three' : ''}"><i style="left:${sc.score}%"></i></div>
-    <div class="bar-meta"><span>${sc.score}/100${C.m ? ' · ' + esc(C.m) : ''}</span><span>${esc(L.conf[sc.confidence])}</span></div>`
+    <div class="bar-meta"><span>${fmt.s10(sc.score, lang)}/10</span><span>${esc(L.conf[sc.confidence])}</span></div>`
     : (opts.noScoreText !== false ? `<p class="small muted" style="margin:.5rem 0 0">${esc(opts.noScoreText || L.noScore)}</p>` : '');
   const fac = facs ? `<details${opts.open ? ' open' : ''}><summary>${esc(L.factors)}</summary><ul class="factors">${facs}</ul></details>` : '';
   return `<div class="card hz-card lv${lv}">${head}${opts.scope ? `<p class="small muted" style="margin:.3rem 0 0">${esc(opts.scope)}</p>` : ''}${bar}${fac}${extra}</div>`;
@@ -340,7 +340,7 @@ function crimeCard(d) {
       ${ctry}${x?.crime?.blocks?.length ? officialHtml(d, [x.crime]) : ''}${tipList(L.tip.cr)}`;
     return scoreCard('cr', 'cr', g.cr, extra, { scope: L.crimeScopeLocal(loc.source), noScoreText: L.crimeFail, open: true });
   }
-  return scoreCard('cr', 'cr', g.cr, `${officialHtml(d, [x?.crime])}${info(L.crimeNoLocal)}${tipList(L.tip.cr)}`,
+  return scoreCard('cr', 'cr', g.cr, `${officialHtml(d, [x?.crime])}${tipList(L.tip.cr)}`,
     { scope: L.crimeScope, noScoreText: L.crimeFail, open: true });
 }
 function titleCase(s) { return String(s).toLowerCase().replace(/(^|[\s/-])\p{L}/gu, (m) => m.toUpperCase()); }
@@ -355,12 +355,8 @@ function adviceCard(d) {
       <span class="adv-gov">${esc(L.gov[x.gov])}</span>
       <span class="adv-lv"><span class="cell-chip">${esc(x.level ? L.advLv[x.level] : L.advNoWarn)}</span>${x.regional ? `<small>${esc(L.advRegional)}</small>` : ''}</span>
       <a href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="${esc(L.gov[x.gov])}">↗</a></li>`).join('');
-  const missing = ['us', 'ca', 'au', 'uk', 'de'].filter((g) => !a.list.some((x) => x.gov === g)).map((g) => L.gov[g]);
-  return `<div class="card hz-card lv${lv}">${head}<p class="small muted" style="margin:.3rem 0 0">${esc(L.advScope)}</p>${bar}
-    <ul class="adv-list">${rows}</ul>
-    ${missing.length ? `<p class="small muted">${esc(L.advMissing(missing.join(', ')))}</p>` : ''}
-    ${a.regional ? info(L.advRegionalNote) : ''}
-    ${info(L.advNote)}</div>`;
+  return `<div class="card hz-card lv${lv}">${head}${bar}
+    <ul class="adv-list">${rows}</ul></div>`;
 }
 function newsCard(d) {
   const L = t(), n = d.news;
@@ -393,8 +389,8 @@ function guideHtml(d) {
   const names = la.langs.map((l) => langName(l.code, lang, l.name)).join(', ');
   const laCard = `<div class="card hz-card lv0"><div class="hz-top"><i class="hz-ic la"></i><h3>${esc(L.cat.la.t)}</h3></div>
     <ul class="factors">${names ? `<li><span>${esc(L.langOfficial(names))}</span></li>` : ''}<li><span>${esc(L.langEng(la.englishOfficial))}</span></li></ul>
-    ${info(L.langNote)}${tipList(L.tip.la)}</div>`;
-  return `<div style="margin:0 2px 8px">${info(L.guideIntro)}</div><div class="hz-grid">${adviceCard(d)}${cr}${newsCard(d)}${tr}${laCard}</div>`;
+    ${tipList(L.tip.la)}</div>`;
+  return `<div class="hz-grid">${adviceCard(d)}${cr}${newsCard(d)}${tr}${laCard}</div>`;
 }
 
 // ---------- Kayıtlı değerlendirmeler ----------
@@ -440,7 +436,7 @@ function renderHistory() {
       const lv = e.d.safety == null ? 0 : 6 - levelOf(e.d.safety);
       const on = sel.has(String(e.id));
       const right = mode ? `<span class="check ${on ? 'on' : ''}" aria-hidden="true">${on ? '✓' : ''}</span>` : `<button class="x-btn" data-del="${e.id}" aria-label="${esc(L.del)}">×</button>`;
-      return `<li data-id="${e.id}" class="lv${lv}${mode && on ? ' picked' : ''}"><span class="chip">${e.d.safety ?? '—'}</span><div style="flex:1"><b>${esc(e.d.place.name)}</b><small>${esc(e.d.place.label)}</small><small>${esc(L.when(e.d.date, lang))}</small></div>${right}</li>`;
+      return `<li data-id="${e.id}" class="lv${lv}${mode && on ? ' picked' : ''}"><span class="chip">${fmt.s10(e.d.safety, lang)}</span><div style="flex:1"><b>${esc(e.d.place.name)}</b><small>${esc(e.d.place.label)}</small><small>${esc(L.when(e.d.date, lang))}</small></div>${right}</li>`;
     }).join('')}</ul>
     ${mode ? `<button class="btn primary" id="btnDoCmp" style="width:100%;margin-top:.6rem" ${sel.size >= 2 ? '' : 'disabled'}>${esc(L.cmpGo(sel.size))}</button>` : ''}`;
   box.querySelectorAll('li[data-id]').forEach((li) => li.addEventListener('click', (ev) => {
@@ -478,14 +474,14 @@ function renderCompare() {
   const items = loadHistory().filter((e) => ids.includes(String(e.id))).map((e) => { computeGuide(e.d); return e.d; });
   if (items.length < 2) { show('home'); return; }
   // Her satır: değer, gösterilecek etiket, renk düzeyi; "better" = hangi yön daha iyi.
-  const hz = (k) => (d) => { const sc = d.scores?.[k]; return sc ? { v: sc.score, txt: `${L.lv[levelOf(sc.score)]} · ${sc.score}`, lv: levelOf(sc.score) } : null; };
+  const hz = (k) => (d) => { const sc = d.scores?.[k]; return sc ? { v: sc.score, txt: `${L.lv[levelOf(sc.score)]} · ${fmt.s10(sc.score, lang)}`, lv: levelOf(sc.score) } : null; };
   const rows = [
-    { name: L.safety, better: 'high', get: (d) => d.safety == null ? null : { v: d.safety, txt: `${d.safety}/100`, lv: 6 - levelOf(d.safety) }, strong: true },
+    { name: L.safety, better: 'high', get: (d) => d.safety == null ? null : { v: d.safety, txt: `${fmt.s10(d.safety, lang)}/10`, lv: 6 - levelOf(d.safety) }, strong: true },
     { name: L.hz.eq, better: 'low', get: hz('eq') },
     { name: L.hz.fl, better: 'low', get: hz('fl') },
     { name: L.hz.ls, better: 'low', get: hz('ls') },
     { name: L.hz.av, better: 'low', get: hz('av') },
-    { name: L.cat.cr.t, better: 'low', get: (d) => { const sc = d.guide?.cr; return sc && sc.score != null ? { v: sc.score, txt: `${L.lv[levelOf(sc.score)]} · ${sc.score}`, lv: levelOf(sc.score), sub: sc.local ? L.cmpLocal : L.cmpCountry } : null; } },
+    { name: L.cat.cr.t, better: 'low', get: (d) => { const sc = d.guide?.cr; return sc && sc.score != null ? { v: sc.score, txt: `${L.lv[levelOf(sc.score)]} · ${fmt.s10(sc.score, lang)}`, lv: levelOf(sc.score), sub: sc.local ? L.cmpLocal : L.cmpCountry } : null; } },
     { name: L.advTitle, better: 'low', get: (d) => { const a = d.guide?.adv; return a && a.level ? { v: a.level, txt: L.advLv[a.level], lv: ADV_LV[a.level], sub: a.regional ? L.advRegionalShort : null } : null; } },
     { name: L.cat.tr.t, better: 'low', get: (d) => { const sc = d.guide?.tr; if (!sc || sc.score == null) return null; const x = trLevel(sc.score); return { v: sc.score, txt: x.label, lv: x.lv }; } },
   ];
@@ -499,7 +495,7 @@ function renderCompare() {
       `<td class="lv${x.lv}${best != null && !allSame && x.v === best ? ' best' : ''}"><span class="cell-chip">${esc(x.txt)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</td>`).join('')}</tr>`;
   }).join('');
   const safest = items.filter((d) => d.safety != null).sort((a, b) => b.safety - a.safety);
-  const lead = safest.length >= 2 && safest[0].safety !== safest[1].safety ? L.cmpLead(safest[0].place.name, safest[0].safety, safest[1].safety) : L.cmpTie;
+  const lead = safest.length >= 2 && safest[0].safety !== safest[1].safety ? L.cmpLead(safest[0].place.name, fmt.s10(safest[0].safety, lang), fmt.s10(safest[1].safety, lang)) : L.cmpTie;
   $('#vCompare').innerHTML = `<div class="card"><h2 style="margin-bottom:.3rem">${esc(L.compareTitle)}</h2><p>${esc(lead)}</p></div>
     <div class="card cmp-wrap"><table class="cmp"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>
     <p class="small muted">${esc(L.cmpNote)}</p>
@@ -508,7 +504,6 @@ function renderCompare() {
 }
 
 // ---------- Rapor ----------
-function headline(d) { return summaryText(d)[0] || ''; }
 function summaryText(d) {
   const L = t(), s = L.sum, out = [];
   const ranked = HZ.filter((h) => d.scores[h]).sort((a, b) => d.scores[b].score - d.scores[a].score);
@@ -538,11 +533,11 @@ function hazardCard(h, sc) {
   const L = t();
   if (!sc) return `<div class="card hz-card lv0"><div class="hz-top"><i class="hz-ic ${h}"></i><h3>${esc(L.hz[h])}</h3><span class="badge">${esc(L.noData)}</span></div></div>`;
   const lv = levelOf(sc.score);
-  const facs = sc.factors.map((f) => `<li><span>${esc(L.f[f.k](f.v, lang))}</span><b>${f.pts ? L.pts(f.pts) : '0'}</b></li>`).join('');
+  const facs = sc.factors.map((f) => `<li><span>${esc(L.f[f.k](f.v, lang))}</span><b>${f.pts ? '+' + fmt.s10(f.pts, lang) : '0'}</b></li>`).join('');
   return `<div class="card hz-card lv${lv}">
     <div class="hz-top"><i class="hz-ic ${h}"></i><h3>${esc(L.hz[h])}</h3><span class="badge">${esc(L.lv[lv])}</span></div>
     <div class="bar"><i style="left:${sc.score}%"></i></div>
-    <div class="bar-meta"><span>${sc.score}/100</span><span>${esc(L.conf[sc.confidence])}</span></div>
+    <div class="bar-meta"><span>${fmt.s10(sc.score, lang)}/10</span><span>${esc(L.conf[sc.confidence])}</span></div>
     <details><summary>${esc(L.factors)}</summary><ul class="factors">${facs}</ul></details>
   </div>`;
 }
@@ -559,11 +554,11 @@ function renderReport(d) {
       ${q.strongest.length ? `<ul class="qlist">${q.strongest.map((e) => `
         <li class="lv${magLevel(e.mag)}"><span class="mag">${fmt.n1(e.mag, lang)}</span>
           <div><b>${esc(L.when(e.time, lang))}</b><small>${esc(e.place || '')}</small>
-          <small>${esc(L.ago)}: ${fmt.km(e.distKm, lang)} · ${esc(L.depth)}: ${e.depth != null ? fmt.n0(e.depth, lang) + ' km' : '—'}</small></div></li>`).join('')}</ul>`
+          <small>${esc(L.ago)}: ${fmt.km(e.distKm, lang)}</small></div></li>`).join('')}</ul>`
         : `<p class="muted">${esc(L.quakesNone)}</p>`}
       <h3>${esc(L.expected)}</h3>
       <div class="probs">
-        ${[['p6_10', q.p6_10y], ['p6_50', q.p6_50y], ['p7_50', q.p7_50y]].map(([k, p]) => `
+        ${[['p6_50', q.p6_50y], ['p7_50', q.p7_50y]].map(([k, p]) => `
           <div><div class="prob"><span>${esc(L[k])}</span><b>${fmt.pct(p, lang)}</b></div><div class="pbar"><i style="width:${Math.round(p * 100)}%"></i></div></div>`).join('')}
       </div>
       ${info(L.expectedNote)}
@@ -572,7 +567,7 @@ function renderReport(d) {
   const saved = d.saved ? `<div class="saved-bar"><span>${esc(L.savedOn(L.when(d.date, lang)))}</span><button id="btnRefresh" class="link-btn">${esc(L.refresh)}</button></div>` : '';
   const tabs = `<div class="tabs" role="tablist"><button data-tab="risk" class="${state.tab === 'risk' ? 'on' : ''}">${esc(L.tabRisk)}</button><button data-tab="guide" class="${state.tab === 'guide' ? 'on' : ''}">${esc(L.tabGuide)}</button></div>`;
   const riskTab = `
-    <div class="card"><h3 style="margin-top:0">${esc(L.keyNumbers)}</h3>${statTiles(d)}<p class="small muted" style="margin:.6rem 0 0">${esc(headline(d))}</p></div>
+    <div class="card">${statTiles(d)}</div>
     <div class="hz-grid">${HZ.map((h) => hazardCard(h, d.scores[h])).join('')}</div>
     <div class="card" style="margin-top:14px">
       <h3 style="margin-top:0">${esc(L.map)}</h3>
@@ -585,16 +580,14 @@ function renderReport(d) {
   $('#vReport').innerHTML = saved + `
     <div class="card">
       <div class="r-head">
-        <div class="ring lv${safeLv}" style="--v:${d.safety ?? 0}"><div><span><b>${d.safety ?? '—'}</b><br><small>/ 100</small></span></div></div>
+        <div class="ring lv${safeLv}" style="--v:${d.safety ?? 0}"><div><span><b>${fmt.s10(d.safety, lang)}</b><br><small>/ 10</small></span></div></div>
         <div class="r-place">
           <small>${esc(L.safety)}</small>
           <b>${esc(d.place.name)}</b>
           <small>${esc(d.place.label)}</small>
-          <div class="kv"><span>${esc(L.coords)}: ${d.place.lat.toFixed(4)}, ${d.place.lon.toFixed(4)}</span>
-          ${d.terrain ? `<span>${esc(L.elevation)}: ${fmt.n0(d.terrain.elevation, lang)} m</span>` : ''}</div>
         </div>
       </div>
-      ${info(L.safetyNote + ' ' + L.methodText)}
+      ${info(L.safetyNote)}
     </div>
     ${tabs}
     ${state.tab === 'risk' ? riskTab : guideHtml(d)}
@@ -671,16 +664,15 @@ function openMap(p) {
 }
 function share(d) {
   const L = t();
-  const lines = [`${L.shareHead} — ${d.place.name}`, d.place.label, '', `${L.safety}: ${d.safety}/100`];
+  const lines = [`${L.shareHead} — ${d.place.name}`, d.place.label, '', `${L.safety}: ${fmt.s10(d.safety, lang)}/10`];
   for (const h of HZ) {
     const sc = d.scores[h];
-    lines.push(`• ${L.hz[h]}: ${sc ? `${L.lv[levelOf(sc.score)]} (${sc.score}/100)` : L.noData}`);
+    lines.push(`• ${L.hz[h]}: ${sc ? `${L.lv[levelOf(sc.score)]} (${fmt.s10(sc.score, lang)}/10)` : L.noData}`);
   }
   const g = d.guidePending ? {} : (d.guide || {});
-  if (g.cr && g.cr.score != null) lines.push(`• ${L.cat.cr.t}: ${L.lv[levelOf(g.cr.score)]} (${g.cr.score}/100)`);
+  if (g.cr && g.cr.score != null) lines.push(`• ${L.cat.cr.t}: ${L.lv[levelOf(g.cr.score)]} (${fmt.s10(g.cr.score, lang)}/10)`);
   if (g.tr && g.tr.score != null) lines.push(`• ${L.cat.tr.t}: ${trLevel(g.tr.score).label}`);
   if (g.adv && g.adv.level) lines.push(`• ${L.advTitle}: ${L.advLv[g.adv.level]} (${L.advAgree(g.adv.agree, g.adv.n)})`);
-  if (g.cr || g.tr) lines.push(`  (${L.guideIntro})`);
   lines.push('', ...summaryText(d), '', L.disclaimer);
   const text = lines.join('\n');
   if (window.Android?.share) window.Android.share(text);
